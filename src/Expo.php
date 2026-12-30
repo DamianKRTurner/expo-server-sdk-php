@@ -242,21 +242,7 @@ class Expo
         // Only reset once the request succeeds, so a failed push can be retried
         $this->reset();
 
-        if (self::hasMacro('devicesNotRegistered')) {
-            $notRegisteredTokens = [];
-
-            foreach ($response->getData() as $index => $ticket) {
-                if (($ticket['details']['error'] ?? '') === 'DeviceNotRegistered') {
-                    $notRegisteredTokens[] = $ticket['details']['expoPushToken'] ?? $messages[$index]['to'];
-                }
-            }
-
-            if (! empty($notRegisteredTokens)) {
-                $this->devicesNotRegistered(
-                    array_unique($notRegisteredTokens)
-                );
-            }
-        }
+        $this->handleDevicesNotRegistered($response, array_column($messages, 'to'));
 
         return $response;
     }
@@ -264,15 +250,57 @@ class Expo
     /**
      * Fetches the push notification receipts from the expo server
      *
+     * Receipts don't reliably say which token they are for. Pass the tokens from
+     * ExpoResponse::getTicketTokens() so the devices not registered handler can be given
+     * the unregistered tokens. Receipts whose token is unknown are not passed to the handler.
+     *
+     * @param string[] $ticketIds
+     * @param array<string, string> $ticketTokens Push tokens keyed by ticket id
      * @throws ExpoException
      */
-    public function getReceipts(array $ticketIds): ExpoResponse
+    public function getReceipts(array $ticketIds, array $ticketTokens = []): ExpoResponse
     {
         $ticketIds = array_filter($ticketIds, function ($id) {
             return is_string($id);
         });
 
-        return $this->client->getPushNotificationReceipts($ticketIds);
+        $response = $this->client->getPushNotificationReceipts($ticketIds);
+
+        $this->handleDevicesNotRegistered($response, $ticketTokens);
+
+        return $response;
+    }
+
+    /**
+     * Calls the devices not registered handler with any unregistered tokens in the response
+     *
+     * @param array $tokens Push tokens with the same keys as the tickets or receipts
+     */
+    private function handleDevicesNotRegistered(ExpoResponse $response, array $tokens): void
+    {
+        if (! self::hasMacro('devicesNotRegistered')) {
+            return;
+        }
+
+        $notRegisteredTokens = [];
+
+        foreach ($response->getData() as $key => $result) {
+            if (($result['details']['error'] ?? '') !== 'DeviceNotRegistered') {
+                continue;
+            }
+
+            $token = $result['details']['expoPushToken'] ?? $tokens[$key] ?? null;
+
+            if ($token !== null) {
+                $notRegisteredTokens[] = $token;
+            }
+        }
+
+        if (! empty($notRegisteredTokens)) {
+            $this->devicesNotRegistered(
+                array_values(array_unique($notRegisteredTokens))
+            );
+        }
     }
 
     /**

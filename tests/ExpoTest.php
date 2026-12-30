@@ -447,6 +447,54 @@ class ExpoTest extends TestCase
     }
 
     /** @test */
+    public function calls_the_devices_not_registered_handler_for_receipts()
+    {
+        $error = ['status' => 'error', 'details' => ['error' => 'DeviceNotRegistered']];
+        $errorWithToken = $error;
+        $errorWithToken['details']['expoPushToken'] = 'ExpoPushToken[from-expo]';
+
+        $expo = new Expo(null, [
+            'handler' => HandlerStack::create(new MockHandler([
+                new Response(200, [], json_encode(['data' => [
+                    ['status' => 'ok', 'id' => 'id-1'],
+                    ['status' => 'error', 'details' => ['error' => 'MessageTooBig']],
+                    ['status' => 'ok', 'id' => 'id-3'],
+                ]])),
+                new Response(200, [], json_encode(['data' => [
+                    'id-3' => $error,
+                    'id-1' => ['status' => 'ok'],
+                    'id-from-expo' => $errorWithToken,
+                    'id-unknown' => $error,
+                ]])),
+            ])),
+        ]);
+
+        $calls = [];
+        Expo::addDevicesNotRegisteredHandler(function (array $tokens) use (&$calls) {
+            $calls[] = $tokens;
+        });
+
+        $ticketTokens = $expo->send(new ExpoMessage(['title' => 'Title']))
+            ->to(['ExpoPushToken[one]', 'ExpoPushToken[two]', 'ExpoPushToken[three]'])
+            ->push()
+            ->getTicketTokens();
+
+        $this->assertSame([
+            'id-1' => 'ExpoPushToken[one]',
+            'id-3' => 'ExpoPushToken[three]',
+        ], $ticketTokens);
+        $this->assertSame([], $calls);
+
+        $response = $expo->getReceipts(
+            ['id-1', 'id-3', 'id-from-expo', 'id-unknown'],
+            $ticketTokens
+        );
+
+        $this->assertSame([['ExpoPushToken[three]', 'ExpoPushToken[from-expo]']], $calls);
+        $this->assertCount(4, $response->getData());
+    }
+
+    /** @test */
     public function a_failed_push_can_be_retried()
     {
         $history = [];

@@ -38,7 +38,8 @@ class ExpoClient
      */
     public function sendPushNotifications(array $messages): ExpoResponse
     {
-        $actualMessageCount = $this->getActualMessageCount($messages);
+        $tokens = $this->getTokens($messages);
+        $actualMessageCount = count($tokens);
         [$compressed, $body] = $this->compressBody($messages);
         $headers = $this->getDefaultHeaders();
 
@@ -69,7 +70,7 @@ class ExpoClient
             ));
         }
 
-        return new ExpoResponse($response);
+        return new ExpoResponse($response, $tokens);
     }
 
     /**
@@ -190,17 +191,20 @@ class ExpoClient
     }
 
     /**
-     * Gets the actual message count
+     * Gets the token of every recipient, in the order Expo returns their tickets
+     *
+     * @return string[]
      */
-    private function getActualMessageCount(array $messages): int
+    private function getTokens(array $messages): array
     {
-        $count = 0;
+        $tokens = [];
 
         foreach ($messages as $message) {
-            $recipients = Utils::arrayWrap($message['to']);
-            $count += count($recipients);
+            foreach (Utils::arrayWrap($message['to']) as $token) {
+                $tokens[] = $token;
+            }
         }
 
-        return $count;
+        return $tokens;
     }
 }

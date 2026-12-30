@@ -181,6 +181,18 @@ $response = $expo->getReceipts($ticketIds);
 $data = $response->getData();
 ```
 
+A device can also be reported as unregistered in a receipt, but receipts don't reliably include the push token. To have your [unregistered devices](#handling-unregistered-devices) handler called for receipts too, store the token for each ticket when you push, then pass them in when you retrieve the receipts.
+
+```php
+$response = $expo->send($message)->to($recipients)->push();
+
+// ['ticket id' => 'push token', ...], store this somewhere, such as your database
+$ticketTokens = $response->getTicketTokens();
+
+// later, Expo recommends waiting 15 minutes, and deletes receipts after 24 hours
+$expo->getReceipts(array_keys($ticketTokens), $ticketTokens);
+```
+
 ## Changelog
 
 Please see [CHANGELOG](CHANGELOG.md) for more information on what has changed recently.

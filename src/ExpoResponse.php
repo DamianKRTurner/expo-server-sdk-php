@@ -12,8 +12,16 @@ class ExpoResponse
     /** @var int */
     private $statusCode;
 
-    public function __construct(ResponseInterface $response)
+    /** @var string[] */
+    private $tokens;
+
+    /**
+     * @param string[] $tokens The token each push ticket belongs to, in the same order as the tickets
+     */
+    public function __construct(ResponseInterface $response, array $tokens = [])
     {
+        $this->tokens = $tokens;
+
         $this->response = json_decode(
             $response->getBody(),
             true
@@ -49,5 +57,28 @@ class ExpoResponse
         return $this->ok()
             ? $this->response['data']
             : null;
+    }
+
+    /**
+     * Gets the push token for each ticket id, for responses to a push
+     *
+     * Store these to find out which token a receipt belongs to.
+     * Tickets with an error are not included, as they don't have an id.
+     *
+     * @return array<string, string>
+     */
+    public function getTicketTokens(): array
+    {
+        $ticketTokens = [];
+
+        foreach ($this->tokens as $index => $token) {
+            $id = $this->getData()[$index]['id'] ?? null;
+
+            if (is_string($id)) {
+                $ticketTokens[$id] = $token;
+            }
+        }
+
+        return $ticketTokens;
     }
 }
