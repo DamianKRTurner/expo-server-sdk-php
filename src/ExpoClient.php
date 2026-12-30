@@ -79,7 +79,8 @@ class ExpoClient
     public function getPushNotificationReceipts(array $ticketIds): ExpoResponse
     {
         [$compressed, $body] = $this->compressBody([
-            'ids' => $ticketIds,
+            // Reindex so gaps in the keys don't turn the list into a JSON object
+            'ids' => array_values($ticketIds),
         ]);
 
         $headers = $this->getDefaultHeaders();

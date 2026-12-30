@@ -471,6 +471,23 @@ class ExpoTest extends TestCase
     }
 
     /** @test */
+    public function receipt_ids_are_sent_as_a_list_when_invalid_ids_are_removed()
+    {
+        $history = [];
+        $handlerStack = HandlerStack::create(new MockHandler([
+            new Response(200, [], '{"data":{}}'),
+        ]));
+        $handlerStack->push(Middleware::history($history));
+
+        (new Expo(null, ['handler' => $handlerStack]))->getReceipts(['id-1', null, 'id-2']);
+
+        $this->assertSame(
+            '{"ids":["id-1","id-2"]}',
+            (string) $history[0]['request']->getBody()
+        );
+    }
+
+    /** @test */
     public function can_retrieve_push_notification_receipts()
     {
         $ticketId = 'xxx-xxxx-xxxxx-xxxx';
