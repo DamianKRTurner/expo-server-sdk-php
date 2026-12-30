@@ -206,6 +206,8 @@ class Expo
     /**
      * Send the messages to the expo server
      *
+     * The messages and recipients are cleared on success, and kept if the request fails.
+     *
      * @throws ExpoException
      */
     public function push(): ExpoResponse
@@ -235,9 +237,10 @@ class Expo
             }
         }
 
-        $this->reset();
-
         $response = $this->client->sendPushNotifications($messages);
+
+        // Only reset once the request succeeds, so a failed push can be retried
+        $this->reset();
 
         if (self::hasMacro('devicesNotRegistered')) {
             $notRegisteredTokens = [];

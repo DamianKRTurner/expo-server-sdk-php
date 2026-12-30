@@ -2,6 +2,7 @@
 
 namespace ExpoSDK\Tests;
 
+use ExpoSDK\Exceptions\ExpoException;
 use ExpoSDK\Exceptions\InvalidTokensException;
 use ExpoSDK\Exceptions\UnsupportedDriverException;
 use ExpoSDK\Expo;
@@ -9,6 +10,7 @@ use ExpoSDK\ExpoMessage;
 use ExpoSDK\File;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 
@@ -385,6 +387,43 @@ class ExpoTest extends TestCase
         $response = $expo->send($message)->push();
 
         $this->assertEquals(200, $response->getStatusCode());
+    }
+
+    /** @test */
+    public function a_failed_push_can_be_retried()
+    {
+        $history = [];
+        $handlerStack = HandlerStack::create(new MockHandler([
+            new Response(503, [], 'Service unavailable'),
+            new Response(200, [], json_encode([
+                'data' => [['id' => 'xxx-xxxx-xxxxx-xxxx', 'status' => 'ok']],
+            ])),
+        ]));
+        $handlerStack->push(Middleware::history($history));
+
+        $expo = (new Expo(null, ['handler' => $handlerStack]))
+            ->send(new ExpoMessage(['title' => 'Title']))
+            ->to('ExpoPushToken[xxxx]');
+
+        try {
+            $expo->push();
+            $this->fail('The first push should have failed');
+        } catch (ExpoException $e) {
+            $this->assertSame(503, $e->getCode());
+        }
+
+        $this->assertCount(1, $expo->getMessages());
+        $this->assertSame(['ExpoPushToken[xxxx]'], $expo->getRecipients());
+
+        $this->assertTrue($expo->push()->ok());
+
+        $this->assertCount(2, $history);
+        $this->assertSame(
+            (string) $history[0]['request']->getBody(),
+            (string) $history[1]['request']->getBody()
+        );
+        $this->assertEmpty($expo->getMessages());
+        $this->assertEmpty($expo->getRecipients());
     }
 
     /** @test */
