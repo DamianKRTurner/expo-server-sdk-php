@@ -44,7 +44,7 @@ class ExpoMessageTest extends TestCase
                 "channelId" => "default",
                 "categoryId" => "category-id",
                 "mutableContent" => true,
-                "_contentAvailable" => true,
+                "contentAvailable" => true,
             ],
             $message->toArray()
         );
@@ -84,7 +84,7 @@ class ExpoMessageTest extends TestCase
             'body' => 'test body',
             'data' => [],
             'to' => ['ExponentPushToken[valid-token]', 'invalid-token]'],
-            '_contentAvailable' => false,
+            'contentAvailable' => false,
         ]))->toArray();
         $expected = [
             'mutableContent' => false,
@@ -93,13 +93,24 @@ class ExpoMessageTest extends TestCase
             'body' => 'test body',
             'data' => new \stdClass(),
             'to' => ['ExponentPushToken[valid-token]'],
-            '_contentAvailable' => false,
+            'contentAvailable' => false,
         ];
 
         asort($expected);
         asort($message);
 
         $this->assertEquals($expected, $message);
+    }
+
+    /** @test */
+    public function content_available_is_sent_under_its_current_name()
+    {
+        foreach (['contentAvailable', '_contentAvailable'] as $name) {
+            $message = (new ExpoMessage([$name => true]))->toArray();
+
+            $this->assertTrue($message['contentAvailable']);
+            $this->assertArrayNotHasKey('_contentAvailable', $message);
+        }
     }
 
     /** @test */
@@ -113,7 +124,7 @@ class ExpoMessageTest extends TestCase
             'sound' => 'alert',
             'mutableContent' => false,
             'priority' => 'default',
-            '_contentAvailable' => false,
+            'contentAvailable' => false,
         ];
 
         $this->assertEquals($expected, $message->toArray());

@@ -164,7 +164,7 @@ class ExpoTest extends TestCase
             "priority" => "default",
             "sound" => "default",
             "mutableContent" => false,
-            "_contentAvailable" => false,
+            "contentAvailable" => false,
         ];
 
         $this->assertSame($expected, $message->toArray());
@@ -271,7 +271,7 @@ class ExpoTest extends TestCase
                 "channelId" => "default",
                 "categoryId" => "category-id",
                 "mutableContent" => true,
-                "_contentAvailable" => true,
+                "contentAvailable" => true,
             ],
             (new ExpoMessage())->setData(['foo' => 'bar'])
                 ->setTtl(10)

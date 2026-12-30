@@ -139,14 +139,14 @@ class ExpoMessage
      *
      * @var bool
      */
-    private $_contentAvailable = false;
+    private $contentAvailable = false;
 
     public function __construct(array $attributes = [])
     {
         foreach ($attributes as $key => $value) {
             /**
-             * Remove leading underscore's accounting for the _contentAvailable attribute.
-             * Allows contentAvailable or _contentAvailable to be passed into the constructor.
+             * Remove leading underscores to support _contentAvailable, Expo's deprecated name for contentAvailable.
+             * Either name can be passed into the constructor, contentAvailable is always the one sent.
              */
             $key = ltrim($key, '_');
             $method = 'set' . ucfirst($key);
@@ -407,7 +407,7 @@ class ExpoMessage
     /**
      * Set whether the notification can be handled while the app is in the background on iOS
      *
-     * @see _contentAvailable
+     * @see contentAvailable
      *
      * @param  bool  $contentAvailable
      *
@@ -415,7 +415,7 @@ class ExpoMessage
      */
     public function setContentAvailable(bool $contentAvailable): self
     {
-        $this->_contentAvailable = $contentAvailable;
+        $this->contentAvailable = $contentAvailable;
 
         return $this;
     }
