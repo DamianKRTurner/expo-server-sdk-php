@@ -260,4 +260,67 @@ class ExpoClientTest extends TestCase
 
         $client->getPushNotificationReceipts([$ticketId]);
     }
+
+    /**
+     * @test
+     * @dataProvider unexpectedResponses
+     */
+    public function throws_expo_exception_for_unexpected_responses(Response $response, string $message, int $code)
+    {
+        $requests = [
+            function (ExpoClient $client) {
+                $client->sendPushNotifications([['to' => 'ExpoPushToken[xxxx]']]);
+            },
+            function (ExpoClient $client) {
+                $client->getPushNotificationReceipts(['xxxx-xxxx-xxxx']);
+            },
+        ];
+
+        foreach ($requests as $request) {
+            $response->getBody()->rewind();
+            $client = new ExpoClient([
+                'handler' => HandlerStack::create(new MockHandler([$response])),
+            ]);
+
+            try {
+                $request($client);
+                $this->fail('An ExpoException should have been thrown');
+            } catch (ExpoException $e) {
+                $this->assertStringContainsString($message, $e->getMessage());
+                $this->assertSame($code, $e->getCode());
+            }
+        }
+    }
+
+    public static function unexpectedResponses(): array
+    {
+        return [
+            'not json' => [new Response(200, [], 'oops'), '200: oops', 200],
+            'json scalar' => [new Response(200, [], '"oops"'), '200: "oops"', 200],
+            'json scalar with error status' => [new Response(502, [], '"oops"'), '502: "oops"', 502],
+            'missing data' => [new Response(200, [], '{}'), 'received data of another type', 0],
+            'null data' => [new Response(200, [], '{"data":null}'), 'received data of another type', 0],
+            'errors with status 200' => [
+                new Response(200, [], '{"errors":[{"code":"SOME_ERROR","message":"oops"}]}'),
+                'SOME_ERROR: oops',
+                200,
+            ],
+            'errors with status 400' => [
+                new Response(400, [], '{"errors":[{"code":"VALIDATION_ERROR","message":"oops"}]}'),
+                'VALIDATION_ERROR: oops',
+                400,
+            ],
+            'error without a code' => [new Response(500, [], '{"errors":[{"message":"oops"}]}'), 'oops', 500],
+            'error without a message' => [
+                new Response(500, [], '{"errors":[{"code":"SOME_ERROR"}]}'),
+                'SOME_ERROR: Unexpected error format from Expo: {"code":"SOME_ERROR"}',
+                500,
+            ],
+            'error as a string' => [
+                new Response(500, [], '{"errors":["oops"]}'),
+                'Unexpected error format from Expo: "oops"',
+                500,
+            ],
+        ];
+    }
 }

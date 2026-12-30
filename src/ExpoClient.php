@@ -4,6 +4,7 @@ namespace ExpoSDK;
 
 use ExpoSDK\Exceptions\ExpoException;
 use GuzzleHttp\Client;
+use Psr\Http\Message\ResponseInterface;
 
 class ExpoClient
 {
@@ -31,6 +32,8 @@ class ExpoClient
 
     /**
      * Sends push notification messages to the Expo api
+     *
+     * @throws ExpoException
      */
     public function sendPushNotifications(array $messages): ExpoResponse
     {
@@ -48,24 +51,15 @@ class ExpoClient
             'body' => $body,
         ]);
 
-        $statusCode = $response->getStatusCode();
-        $textBody = (string) $response->getBody();
+        $result = $this->parseResponse($response);
 
-        if ($statusCode !== 200) {
-            throw $this->errors->parseErrorResponse($response);
+        if (! is_array($result['data'] ?? null)) {
+            throw new ExpoException(
+                'Expected Expo to respond with a list of tickets but received data of another type'
+            );
         }
 
-        $result = json_decode($textBody, true);
-
-        if (is_null($result) || json_last_error() !== JSON_ERROR_NONE) {
-            throw $this->errors->getTextResponseError($textBody, $statusCode);
-        }
-
-        if (array_key_exists('errors', $result)) {
-            throw $this->errors->getErrorFromResult($result, $statusCode);
-        }
-
-        if (! is_array($result['data']) || count($result['data']) !== $actualMessageCount) {
+        if (count($result['data']) !== $actualMessageCount) {
             throw new ExpoException(sprintf(
                 'Expected Expo to respond with %s %s but received %s',
                 $actualMessageCount,
@@ -100,22 +94,42 @@ class ExpoClient
             'body' => $body,
         ]);
 
-        if ($response->getStatusCode() !== 200) {
-            throw new ExpoException(sprintf(
-                'Request failed with status code %s',
-                $response->getStatusCode()
-            ));
-        }
+        $result = $this->parseResponse($response);
 
-        $result = json_decode($response->getBody(), true);
-
-        if (! array_key_exists('data', $result) || ! is_array($result['data'])) {
+        if (! is_array($result['data'] ?? null)) {
             throw new ExpoException(
                 'Expected Expo to respond with a map from receipt IDs to receipts but received data of another type'
             );
         }
 
         return new ExpoResponse($response);
+    }
+
+    /**
+     * Decodes a response from the Expo api
+     *
+     * @throws ExpoException if the request failed, or the body has errors or is not a JSON object or array
+     */
+    private function parseResponse(ResponseInterface $response): array
+    {
+        $statusCode = $response->getStatusCode();
+
+        if ($statusCode !== 200) {
+            throw $this->errors->parseErrorResponse($response);
+        }
+
+        $textBody = (string) $response->getBody();
+        $result = json_decode($textBody, true);
+
+        if (! is_array($result)) {
+            throw $this->errors->getTextResponseError($textBody, $statusCode);
+        }
+
+        if (array_key_exists('errors', $result)) {
+            throw $this->errors->getErrorFromResult($result, $statusCode);
+        }
+
+        return $result;
     }
 
     /**

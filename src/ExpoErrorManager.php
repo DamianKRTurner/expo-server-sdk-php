@@ -13,14 +13,9 @@ class ExpoErrorManager
     public function parseErrorResponse(ResponseInterface $response): ExpoException
     {
         $textBody = (string) $response->getBody();
-        $result = null;
-
         $result = json_decode($textBody, true);
-        if (is_null($result) || json_last_error() !== JSON_ERROR_NONE) {
-            return $this->getTextResponseError($textBody, $response->getStatusCode());
-        }
 
-        if (! $this->responseHasErrors($result)) {
+        if (! is_array($result) || ! $this->responseHasErrors($result)) {
             return $this->getTextResponseError($textBody, $response->getStatusCode());
         }
 
@@ -54,16 +49,19 @@ class ExpoErrorManager
             );
         }
 
-        $error = $response['errors'][0];
-        $message = $error['message'];
-        $code = $error['code'];
+        $error = reset($response['errors']);
+        $message = $error['message'] ?? null;
+        $code = $error['code'] ?? null;
+
+        if (! is_string($message)) {
+            $message = 'Unexpected error format from Expo: ' . json_encode($error);
+        }
 
         if (is_string($code)) {
             $message = "{$code}: {$message}";
-            $code = $statusCode;
         }
 
-        return new ExpoException($message, $code);
+        return new ExpoException($message, is_int($code) ? $code : $statusCode);
     }
 
     /**
