@@ -117,7 +117,6 @@ class ExpoClientTest extends TestCase
 
         $reflectedClass = new \ReflectionClass($client);
         $reflection = $reflectedClass->getProperty('accessToken');
-        $reflection->setAccessible(true);
 
         $this->assertEquals(
             $token,

@@ -20,7 +20,7 @@
         }
     ],
     "require": {
-        "php": ">=7.3",
+        "php": ">=8.5",
         "guzzlehttp/guzzle": "^6|^7",
         "ext-json": "*",
         "ext-zlib": "*"
