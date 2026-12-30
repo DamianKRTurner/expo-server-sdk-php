@@ -5,6 +5,7 @@ namespace ExpoSDK\Traits;
 use BadMethodCallException;
 use Closure;
 use ReflectionClass;
+use ReflectionFunction;
 use ReflectionMethod;
 
 /**
@@ -59,9 +60,25 @@ trait Macroable
         $macro = static::$macros[$method];
 
         if ($macro instanceof Closure) {
-            return call_user_func_array($macro->bindTo($this, static::class), $parameters);
+            return call_user_func_array($this->bindMacro($macro), $parameters);
         }
 
         return call_user_func_array($macro, $parameters);
+    }
+
+    /**
+     * Binds a macro to this instance, as far as PHP allows
+     */
+    private function bindMacro(Closure $macro): Closure
+    {
+        $reflection = new ReflectionFunction($macro);
+
+        // Closures made from a named function or method, e.g. $object->method(...), can't be rebound
+        if (! $reflection->isAnonymous()) {
+            return $macro;
+        }
+
+        // Static closures can't have an instance bound to them, only a class scope
+        return $macro->bindTo($reflection->isStatic() ? null : $this, static::class);
     }
 }

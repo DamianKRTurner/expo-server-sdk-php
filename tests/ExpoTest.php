@@ -19,6 +19,9 @@ class ExpoTest extends TestCase
     private $path = __DIR__ . '/storage/expo.json';
     private $file = null;
 
+    /** @var string[] Tokens received by the handlers under test */
+    public static $unregistered = [];
+
     protected function setUp(): void
     {
         $this->file = new File($this->path);
@@ -387,6 +390,60 @@ class ExpoTest extends TestCase
         $response = $expo->send($message)->push();
 
         $this->assertEquals(200, $response->getStatusCode());
+    }
+
+    /**
+     * @test
+     * @dataProvider unregisteredHandlers
+     */
+    public function calls_the_devices_not_registered_handler(\Closure $handler)
+    {
+        self::$unregistered = [];
+        Expo::addDevicesNotRegisteredHandler($handler);
+
+        $expo = new Expo(null, [
+            'handler' => HandlerStack::create(new MockHandler([
+                new Response(200, [], json_encode([
+                    'data' => [
+                        ['status' => 'ok', 'id' => 'xxx-xxxx-xxxxx-xxxx'],
+                        ['status' => 'error', 'details' => ['error' => 'DeviceNotRegistered']],
+                    ],
+                ])),
+            ])),
+        ]);
+
+        $expo->send(new ExpoMessage(['title' => 'Title']))
+            ->to(['ExpoPushToken[good]', 'ExpoPushToken[gone]'])
+            ->push();
+
+        $this->assertSame(['ExpoPushToken[gone]'], self::$unregistered);
+    }
+
+    public static function unregisteredHandlers(): array
+    {
+        $handler = new class () {
+            public function handle(array $tokens): void
+            {
+                ExpoTest::$unregistered = $tokens;
+            }
+
+            public static function handleStatically(array $tokens): void
+            {
+                ExpoTest::$unregistered = $tokens;
+            }
+        };
+
+        return [
+            'closure' => [function (array $tokens) {
+                ExpoTest::$unregistered = $tokens;
+            }],
+            'static closure' => [static function (array $tokens) {
+                ExpoTest::$unregistered = $tokens;
+            }],
+            'static arrow function' => [static fn (array $tokens) => ExpoTest::$unregistered = $tokens],
+            'method' => [$handler->handle(...)],
+            'static method' => [$handler::handleStatically(...)],
+        ];
     }
 
     /** @test */
