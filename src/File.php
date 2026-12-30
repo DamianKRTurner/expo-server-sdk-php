@@ -6,6 +6,7 @@ use ExpoSDK\Exceptions\FileDoesntExistException;
 use ExpoSDK\Exceptions\InvalidFileException;
 use ExpoSDK\Exceptions\UnableToReadFileException;
 use ExpoSDK\Exceptions\UnableToWriteFileException;
+use JsonException;
 
 class File
 {
@@ -29,7 +30,8 @@ class File
             ));
         }
 
-        $this->validateContents();
+        // Fail early if the contents are invalid
+        $this->read();
     }
 
     /**
@@ -49,35 +51,28 @@ class File
     }
 
     /**
-     * Ensures the file contains an object
-     */
-    private function validateContents(): void
-    {
-        $contents = $this->read();
-
-        if (gettype($contents) !== "object") {
-            $this->write(new \stdClass());
-        }
-    }
-
-    /**
      * Reads the files contents
      *
-     * @return object|null
+     * @throws InvalidFileException
      * @throws UnableToReadFileException
      */
-    public function read()
+    public function read(): object
     {
-        $contents = @file_get_contents($this->path);
+        $handle = @fopen($this->path, 'r');
 
-        if ($contents === false) {
-            throw new UnableToReadFileException(sprintf(
-                'Unable to read file at %s.',
-                $this->path
-            ));
+        if ($handle === false) {
+            throw $this->unableToRead();
         }
 
-        return json_decode($contents);
+        try {
+            if (! flock($handle, LOCK_SH)) {
+                throw $this->unableToRead();
+            }
+
+            return $this->readFrom($handle);
+        } finally {
+            fclose($handle);
+        }
     }
 
     /**
@@ -87,25 +82,29 @@ class File
      */
     public function write(object $contents): bool
     {
-        $exception = new UnableToWriteFileException(sprintf(
-            'Unable to write file at %s.',
-            $this->path
-        ));
+        return $this->withExclusiveLock(function ($handle) use ($contents) {
+            $this->writeTo($handle, $contents);
+        });
+    }
 
-        if (! file_exists($this->path)) {
-            throw $exception;
-        }
+    /**
+     * Changes the files contents, without other processes being able to change it in the meantime
+     *
+     * @param callable $callback Receives the current contents, and changes them in place
+     *
+     * @throws InvalidFileException
+     * @throws UnableToReadFileException
+     * @throws UnableToWriteFileException
+     */
+    public function update(callable $callback): bool
+    {
+        return $this->withExclusiveLock(function ($handle) use ($callback) {
+            $contents = $this->readFrom($handle);
 
-        $result = @file_put_contents(
-            $this->path,
-            json_encode($contents)
-        );
+            $callback($contents);
 
-        if ($result === false) {
-            throw $exception;
-        }
-
-        return true;
+            $this->writeTo($handle, $contents);
+        });
     }
 
     /**
@@ -114,5 +113,105 @@ class File
     public function empty(): void
     {
         $this->write(new \stdClass());
+    }
+
+    /**
+     * Runs a callback with the file opened and locked, closing the file releases the lock
+     *
+     * @throws UnableToWriteFileException
+     */
+    private function withExclusiveLock(callable $callback): bool
+    {
+        $handle = @fopen($this->path, 'r+');
+
+        if ($handle === false) {
+            throw $this->unableToWrite();
+        }
+
+        try {
+            if (! flock($handle, LOCK_EX)) {
+                throw $this->unableToWrite();
+            }
+
+            $callback($handle);
+        } finally {
+            fclose($handle);
+        }
+
+        return true;
+    }
+
+    /**
+     * Reads and decodes the contents of an open file
+     *
+     * @param resource $handle
+     */
+    private function readFrom($handle): object
+    {
+        $json = stream_get_contents($handle);
+
+        if ($json === false) {
+            throw $this->unableToRead();
+        }
+
+        if (trim($json) === '') {
+            return new \stdClass();
+        }
+
+        $contents = json_decode($json);
+
+        // An empty array is how PHP encodes an empty list of channels
+        if ($contents === []) {
+            return new \stdClass();
+        }
+
+        if (! is_object($contents)) {
+            throw new InvalidFileException(sprintf(
+                'The file %s must contain a JSON object. It has been left unchanged, repair or empty it to continue.',
+                $this->path
+            ));
+        }
+
+        return $contents;
+    }
+
+    /**
+     * Encodes and writes the contents of an open file
+     *
+     * @param resource $handle
+     */
+    private function writeTo($handle, object $contents): void
+    {
+        // Encode before touching the file, so it is left unchanged on failure
+        try {
+            $json = json_encode($contents, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw $this->unableToWrite($e);
+        }
+
+        $written = rewind($handle)
+            && @fwrite($handle, $json) === strlen($json)
+            && ftruncate($handle, strlen($json))
+            && fflush($handle);
+
+        if (! $written) {
+            throw $this->unableToWrite();
+        }
+    }
+
+    private function unableToRead(): UnableToReadFileException
+    {
+        return new UnableToReadFileException(sprintf('Unable to read file at %s.', $this->path));
+    }
+
+    private function unableToWrite(?JsonException $previous = null): UnableToWriteFileException
+    {
+        $message = sprintf('Unable to write file at %s.', $this->path);
+
+        if ($previous) {
+            $message .= ' ' . $previous->getMessage();
+        }
+
+        return new UnableToWriteFileException($message, 0, $previous);
     }
 }

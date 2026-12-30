@@ -2,17 +2,11 @@
 
 namespace ExpoSDK\Drivers;
 
+use ExpoSDK\Exceptions\FileDoesntExistException;
 use ExpoSDK\File;
 
 class FileDriver extends Driver
 {
-    /**
-     * The path to the file
-     *
-     * @var string
-     */
-    private $path = __DIR__ . '/../storage/expo.json';
-
     /**
      * The storage file object
      *
@@ -27,12 +21,19 @@ class FileDriver extends Driver
 
     /**
      * Builds the driver instance
+     *
+     * @throws FileDoesntExistException
      */
     protected function build(array $config): void
     {
-        $path = $config['path'] ?? $this->path;
+        if (empty($config['path'])) {
+            throw new FileDoesntExistException(
+                'The file driver requires a path to an existing .json file, e.g. Expo::driver(\'file\', [\'path\' => \'/path/to/expo.json\']). '
+                . 'Keep it outside of the vendor directory, which is replaced when the package is updated.'
+            );
+        }
 
-        $this->file = new File($path);
+        $this->file = new File($config['path']);
     }
 
     /**
@@ -40,13 +41,12 @@ class FileDriver extends Driver
      */
     public function store(string $channel, array $tokens): bool
     {
-        $store = $this->file->read();
-        $subs = $store->{$channel} ?? null;
+        return $this->file->update(function (object $store) use ($channel, $tokens) {
+            $subs = array_merge($this->getTokens($store, $channel), array_values($tokens));
 
-        $subs = $subs ? array_merge($subs, $tokens) : $tokens;
-        $store->{$channel} = array_unique($subs);
-
-        return $this->file->write($store);
+            // Reindex so gaps in the keys don't turn the list into a JSON object
+            $store->{$channel} = array_values(array_unique($subs));
+        });
     }
 
     /**
@@ -58,7 +58,9 @@ class FileDriver extends Driver
     {
         $store = $this->file->read();
 
-        return $store->{$channel} ?? null;
+        return isset($store->{$channel})
+            ? $this->getTokens($store, $channel)
+            : null;
     }
 
     /**
@@ -66,25 +68,25 @@ class FileDriver extends Driver
      */
     public function forget(string $channel, array $tokens): bool
     {
-        $store = $this->file->read();
-        $subs = $store->{$channel} ?? null;
-        $tokens = array_unique($tokens);
+        return $this->file->update(function (object $store) use ($channel, $tokens) {
+            $subs = array_diff($this->getTokens($store, $channel), $tokens);
 
-        if (is_null($subs)) {
-            return true;
-        }
-
-        $subs = array_filter($subs, function ($token) use ($tokens) {
-            return ! in_array($token, $tokens);
+            // delete channel if there are no more subscriptions
+            if (count($subs) === 0) {
+                unset($store->{$channel});
+            } else {
+                $store->{$channel} = array_values($subs);
+            }
         });
+    }
 
-        // delete channel if there are no more subscriptions
-        if (count($subs) === 0) {
-            unset($store->{$channel});
-        } else {
-            $store->{$channel} = array_values($subs);
-        }
-
-        return $this->file->write($store);
+    /**
+     * Gets the tokens of a channel from the store
+     *
+     * Channels saved by older versions can be an object instead of a list, so they are converted
+     */
+    private function getTokens(object $store, string $channel): array
+    {
+        return array_values((array) ($store->{$channel} ?? []));
     }
 }

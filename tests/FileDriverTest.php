@@ -5,6 +5,7 @@ namespace ExpoSDK\Tests;
 use ExpoSDK\Exceptions\FileDoesntExistException;
 use ExpoSDK\Exceptions\InvalidFileException;
 use ExpoSDK\Exceptions\InvalidTokensException;
+use ExpoSDK\Exceptions\UnableToWriteFileException;
 use ExpoSDK\Expo;
 use ExpoSDK\File;
 use PHPUnit\Framework\TestCase;
@@ -41,20 +42,90 @@ class FileDriverTest extends TestCase
         $this->assertInstanceOf(Expo::class, $expo);
     }
 
-    /** @test */
-    public function throws_exception_for_invalid_files()
+    /**
+     * @test
+     * @dataProvider invalidFiles
+     */
+    public function throws_exception_for_invalid_files(array $config, string $exception)
     {
-        $this->expectException(FileDoesntExistException::class);
-        Expo::driver('file', ['path' => null]);
+        $this->expectException($exception);
 
-        $this->expectException(FileDoesntExistException::class);
-        Expo::driver('file', ['path' => '']);
+        Expo::driver('file', $config);
+    }
 
-        $this->expectException(InvalidFileException::class);
-        Expo::driver('file', ['path' => 'foo.txt']);
+    public static function invalidFiles(): array
+    {
+        return [
+            'no path' => [[], FileDoesntExistException::class],
+            'null path' => [['path' => null], FileDoesntExistException::class],
+            'empty path' => [['path' => ''], FileDoesntExistException::class],
+            'missing file' => [['path' => 'foo.json'], FileDoesntExistException::class],
+            'not a json file' => [['path' => __FILE__], InvalidFileException::class],
+        ];
+    }
 
-        $this->expectException(FileDoesntExistException::class);
-        Expo::driver('file', ['path' => 'foo.json']);
+    /** @test */
+    public function a_channel_stays_a_list_when_a_token_is_subscribed_again()
+    {
+        $this->expo->subscribe('news', ['token-1', 'token-2']);
+        $this->expo->subscribe('news', ['token-1', 'token-3']);
+
+        $this->assertSame('{"news":["token-1","token-2","token-3"]}', file_get_contents($this->path));
+
+        $this->expo->subscribe('news', 'token-4');
+        $this->expo->unsubscribe('news', 'token-1');
+
+        $this->assertSame(['token-2', 'token-3', 'token-4'], $this->expo->getSubscriptions('news'));
+    }
+
+    /** @test */
+    public function repairs_channels_that_were_saved_as_an_object()
+    {
+        file_put_contents($this->path, '{"news":{"0":"token-1","2":"token-3"}}');
+
+        $this->assertSame(['token-1', 'token-3'], $this->expo->getSubscriptions('news'));
+
+        $this->expo->subscribe('news', 'token-4');
+
+        $this->assertSame('{"news":["token-1","token-3","token-4"]}', file_get_contents($this->path));
+    }
+
+    /** @test */
+    public function keeps_subscriptions_if_a_token_cannot_be_encoded()
+    {
+        $this->expo->subscribe('news', 'token-1');
+
+        try {
+            $this->expo->subscribe('news', "invalid UTF-8 \xB1");
+            $this->fail('An UnableToWriteFileException should have been thrown');
+        } catch (UnableToWriteFileException $e) {
+            $this->assertStringContainsString('Malformed UTF-8', $e->getMessage());
+        }
+
+        $this->assertSame(['token-1'], $this->expo->getSubscriptions('news'));
+    }
+
+    /** @test */
+    public function keeps_all_subscriptions_when_processes_subscribe_at_the_same_time()
+    {
+        $script = 'require $argv[1];'
+            . '$manager = new ExpoSDK\DriverManager("file", ["path" => $argv[2]]);'
+            . 'for ($i = 0; $i < 50; $i++) { $manager->subscribe("news", "token-$argv[3]-$i"); }';
+
+        $processes = [];
+        foreach ([1, 2, 3, 4] as $worker) {
+            $processes[] = proc_open(
+                [PHP_BINARY, '-r', $script, '--', __DIR__ . '/../vendor/autoload.php', $this->path, (string) $worker],
+                [],
+                $pipes
+            );
+        }
+
+        foreach ($processes as $process) {
+            $this->assertSame(0, proc_close($process));
+        }
+
+        $this->assertCount(200, $this->expo->getSubscriptions('news'));
     }
 
     /** @test */

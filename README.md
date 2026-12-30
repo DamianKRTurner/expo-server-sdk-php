@@ -105,17 +105,17 @@ $defaultRecipients = [
 
 ## Channel subscriptions
 
-Subscribe tokens to a channel, then push notification messages to that channel. Subscriptions are persisted internally in a local file so you don't have to worry about this yourself. Unsubscribe the token from the channel at any time to stop messages to that recipient.
+Subscribe tokens to a channel, then push notification messages to that channel. Subscriptions are persisted in a local JSON file, which you create (it can be empty) and pass the path of. Keep it outside of the `vendor` directory, and anywhere else that is replaced when you deploy or is publicly accessible. Unsubscribe the token from the channel at any time to stop messages to that recipient.
 
-> :warning: **If you are are running multiple app servers**: Be very careful here! Channel subscriptions are stored in an internal local file. Subscriptions will not be shared across multiple servers.
+> :warning: **If you are are running multiple app servers**: Be very careful here! Channel subscriptions are stored in a local file. Subscriptions will not be shared across multiple servers.
 
 ```php
 /**
- * Specify the file driver to persist subscriptions internally.
+ * Specify the file driver, and the file to persist subscriptions in.
  */
 use ExpoSDK\Expo;
 
-$expo = Expo::driver('file');
+$expo = Expo::driver('file', ['path' => '/path/to/storage/expo.json']);
 
 // composed message, see above
 $message;
