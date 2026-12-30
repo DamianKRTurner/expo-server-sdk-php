@@ -4,6 +4,7 @@ namespace ExpoSDK;
 
 use ExpoSDK\Exceptions\ExpoException;
 use GuzzleHttp\Client;
+use JsonException;
 use Psr\Http\Message\ResponseInterface;
 
 class ExpoClient
@@ -161,19 +162,31 @@ class ExpoClient
     }
 
     /**
-     * Compresses a string if > 1kib in size
+     * Encodes the request body as JSON, and compresses it if > 1kib in size
+     *
+     * @throws ExpoException if the body can't be encoded, e.g. it contains invalid UTF-8
      */
     private function compressBody(array $value): array
     {
-        $value = json_encode($value);
-        $compressed = false;
-
-        if ((strlen($value) / 1024) > 1) {
-            $value = gzencode($value, 6) ?? $value;
-            $compressed = true;
+        try {
+            $body = json_encode($value, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new ExpoException(
+                sprintf('Unable to encode the request body as JSON: %s', $e->getMessage()),
+                0,
+                $e
+            );
         }
 
-        return [$compressed, $value];
+        if ((strlen($body) / 1024) > 1) {
+            $compressed = gzencode($body, 6);
+
+            if ($compressed !== false) {
+                return [true, $compressed];
+            }
+        }
+
+        return [false, $body];
     }
 
     /**

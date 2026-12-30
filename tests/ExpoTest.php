@@ -471,6 +471,28 @@ class ExpoTest extends TestCase
     }
 
     /** @test */
+    public function throws_exception_without_sending_if_a_message_cannot_be_encoded()
+    {
+        $history = [];
+        $handlerStack = HandlerStack::create(new MockHandler([new Response(200)]));
+        $handlerStack->push(Middleware::history($history));
+
+        $expo = (new Expo(null, ['handler' => $handlerStack]))->send(new ExpoMessage([
+            'title' => "Invalid UTF-8 \xB1",
+            'to' => 'ExpoPushToken[xxxx]',
+        ]));
+
+        try {
+            $expo->push();
+            $this->fail('An ExpoException should have been thrown');
+        } catch (ExpoException $e) {
+            $this->assertStringContainsString('Malformed UTF-8 characters', $e->getMessage());
+        }
+
+        $this->assertCount(0, $history);
+    }
+
+    /** @test */
     public function receipt_ids_are_sent_as_a_list_when_invalid_ids_are_removed()
     {
         $history = [];
